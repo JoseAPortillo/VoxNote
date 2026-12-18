@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -39,6 +38,7 @@ from app.storage.repository import MediaRepository
 from app.ui.app_icon import header_logo_label
 from app.ui.media_list import MediaList
 from app.ui.seek_slider import SeekSlider
+from app.ui.splitter import GripSplitter
 from app.ui.theme import apply_theme, load_dark_setting, save_dark_setting
 from app.ui.video_player_window import VideoPlayerWindow
 from app.ui.workers import InferenceWorker, NotesWorker
@@ -270,7 +270,7 @@ class MainWindow(QMainWindow):
         # splitter lets the user give the list (or the notes) more room.
         self.media_list = MediaList(self.repository)
         pane_notes = self._make_notes_pane()
-        self.list_notes_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.list_notes_splitter = GripSplitter(Qt.Orientation.Horizontal)
         self.list_notes_splitter.setObjectName("listNotesSplitter")
         self.list_notes_splitter.setChildrenCollapsible(False)
         self.list_notes_splitter.addWidget(self.media_list)
@@ -368,7 +368,7 @@ class MainWindow(QMainWindow):
         )
         # Two side-by-side panes: transcription (original) | translation. Their
         # own horizontal splitter scales them independently of the list/notes.
-        self.panes_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.panes_splitter = GripSplitter(Qt.Orientation.Horizontal)
         self.panes_splitter.setObjectName("panesSplitter")
         self.panes_splitter.setChildrenCollapsible(False)
         self.panes_splitter.addWidget(pane_transcript)
@@ -378,7 +378,7 @@ class MainWindow(QMainWindow):
 
         # Vertical splitter: upper workspace (list + notes + controls) over
         # the transcription/translation panes.
-        self.main_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.main_splitter = GripSplitter(Qt.Orientation.Vertical)
         self.main_splitter.setObjectName("mainSplitter")
         self.main_splitter.setChildrenCollapsible(False)
         self.main_splitter.addWidget(upper)

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 import app.ui.main_window as main_window
 from app.storage.repository import MediaRepository
+from app.ui.splitter import HANDLE_WIDTH, GripHandle, GripSplitter
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -56,6 +57,80 @@ class TestSplitterWiring(ResizableLayoutCase):
         self.assertFalse(splitter.childrenCollapsible())
         self.assertTrue(splitter.isAncestorOf(self.window.pane_transcript))
         self.assertTrue(splitter.isAncestorOf(self.window.pane_translation))
+
+    def test_handle_grips_show_the_drag_axis_with_the_right_cursor(self):
+        for splitter in (
+            self.window.list_notes_splitter,
+            self.window.panes_splitter,
+            self.window.main_splitter,
+        ):
+            self.assertIsInstance(splitter, GripSplitter)
+            self.assertEqual(splitter.handleWidth(), HANDLE_WIDTH)
+            self.assertIsInstance(splitter.handle(1), GripHandle)
+        self.assertEqual(
+            self.window.list_notes_splitter.handle(1).cursor().shape(),
+            Qt.CursorShape.SplitHCursor,
+        )
+        self.assertEqual(
+            self.window.panes_splitter.handle(1).cursor().shape(),
+            Qt.CursorShape.SplitHCursor,
+        )
+        self.assertEqual(
+            self.window.main_splitter.handle(1).cursor().shape(),
+            Qt.CursorShape.SplitVCursor,
+        )
+
+    def test_grip_arrows_face_outward_on_both_sides_of_the_center(self):
+        splitter = GripSplitter(Qt.Orientation.Horizontal)
+        vertical_divider = GripHandle(Qt.Orientation.Horizontal, splitter)
+        vertical_divider.resize(HANDLE_WIDTH, 40)
+        center = vertical_divider.rect().center()
+        left, right = vertical_divider._arrow_polygons()
+        self.assertTrue(all(point.x() < center.x() for point in left))
+        self.assertTrue(all(point.x() > center.x() for point in right))
+        self.assertEqual(min(p.x() for p in left), center.x() - 6)
+        self.assertEqual(max(p.x() for p in right), center.x() + 6)
+        self.assertAlmostEqual(sum(p.y() for p in left) / 3, center.y(), delta=1)
+        self.assertAlmostEqual(sum(p.y() for p in right) / 3, center.y(), delta=1)
+
+        vertical_splitter = GripSplitter(Qt.Orientation.Vertical)
+        horizontal_divider = GripHandle(Qt.Orientation.Vertical, vertical_splitter)
+        horizontal_divider.resize(40, HANDLE_WIDTH)
+        center = horizontal_divider.rect().center()
+        up, down = horizontal_divider._arrow_polygons()
+        self.assertTrue(all(point.y() < center.y() for point in up))
+        self.assertTrue(all(point.y() > center.y() for point in down))
+        self.assertEqual(min(p.y() for p in up), center.y() - 6)
+        self.assertEqual(max(p.y() for p in down), center.y() + 6)
+        self.assertAlmostEqual(sum(p.x() for p in up) / 3, center.x(), delta=1)
+        self.assertAlmostEqual(sum(p.x() for p in down) / 3, center.x(), delta=1)
+
+    def test_grip_arrows_fit_inside_the_handle(self):
+        for orientation, size in (
+            (Qt.Orientation.Horizontal, (HANDLE_WIDTH, 40)),
+            (Qt.Orientation.Vertical, (40, HANDLE_WIDTH)),
+        ):
+            splitter = GripSplitter(orientation)
+            handle = GripHandle(orientation, splitter)
+            handle.resize(*size)
+            rect = handle.rect()
+            for polygon in handle._arrow_polygons():
+                for point in polygon:
+                    self.assertTrue(rect.contains(point), (orientation, point, rect))
+
+    def test_grip_handles_paint_arrows_on_the_middle_row(self):
+        handle = self.window.list_notes_splitter.handle(1)
+        QApplication.processEvents()
+        image = handle.grab().toImage()
+        middle = handle.height() // 2
+        background = image.pixelColor(handle.width() // 2, 2)
+        painted = sum(
+            1
+            for x in range(handle.width())
+            if image.pixelColor(x, middle) != background
+        )
+
+        self.assertGreaterEqual(painted, 4)
 
     def test_the_workspace_splits_vertically_between_list_block_and_panes(self):
         splitter = self.window.main_splitter

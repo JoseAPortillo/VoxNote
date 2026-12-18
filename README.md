@@ -76,7 +76,9 @@ and `Eliminar de la lista`.
 Every pane in the workspace can be resized by dragging the dividers: list vs.
 notes, transcription vs. translation, and the vertical divider that trades
 height between the upper block (list, notes and run controls) and the text
-panes below. No pane can be collapsed to zero.
+panes below. Each divider shows a centered double arrow in its drag direction
+(left/right on the vertical dividers, up/down on the horizontal one). No pane
+can be collapsed to zero.
 
 ### Take notes and let the AI annotate
 
