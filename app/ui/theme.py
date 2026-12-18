@@ -67,6 +67,11 @@ DARK: dict[str, str] = {
     "scrollbar_hover": "#636675",
     "tooltip_bg": "#2e303a",
     "tooltip_text": "#e8eaef",
+    # Section (group) rows in the media tree. Custom painting in
+    # ``app.ui.media_list`` draws the band and the label, so the colors travel
+    # as application properties like the marks below.
+    "section_bg": "#d9dce3",
+    "section_text": "#1e2026",
     # In/out mark shading, published to the widgets as application properties
     # because it is custom painting that QSS cannot reach (see apply_theme).
     # These two are read back through QColor, which rejects a CSS rgba() string,
@@ -97,6 +102,10 @@ LIGHT: dict[str, str] = {
     "scrollbar_hover": "#a9acb7",
     "tooltip_bg": "#ffffff",
     "tooltip_text": "#1e2026",
+    # Section bands stay a light gray a step darker than ``surface_alt`` so
+    # they read as a header strip over the white list.
+    "section_bg": "#e3e6ec",
+    "section_text": "#1e2026",
     # Amber stays readable on the light groove. The light groove is $border
     # (#d6d8df), much lighter than the dark one, so the same 28% amber that
     # measures 1.86 against the dark groove collapses to 1.21 here -- a mark
@@ -590,3 +599,5 @@ def apply_theme(app: QApplication, dark: bool = True) -> None:
     app.setStyleSheet(_QSS.substitute({**colors, **_SEEK_GEOMETRY_QSS}))
     app.setProperty("markFillColor", colors["mark_fill"])
     app.setProperty("markEdgeColor", colors["mark_edge"])
+    app.setProperty("sectionBgColor", colors["section_bg"])
+    app.setProperty("sectionTextColor", colors["section_text"])

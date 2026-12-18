@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPalette
+from PySide6.QtGui import QColor, QPainter, QPalette, QPolygon
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -20,9 +20,14 @@ from PySide6.QtWidgets import (
 from app.core.config import SUPPORTED_EXTENSIONS
 from app.core.models import MediaItem
 from app.storage.repository import MediaRepository
+from app.ui.seek_slider import theme_color
 
 _PATH_ROLE = Qt.ItemDataRole.UserRole
 _GROUP_ROLE = Qt.ItemDataRole.UserRole + 1
+# Fallbacks when the app theme has not published its section colors (tests
+# build the widget without ``apply_theme``); same values as the dark theme.
+_SECTION_BG_DEFAULT = "#d9dce3"
+_SECTION_TEXT_DEFAULT = "#1e2026"
 
 
 class _PlayButtonDelegate(QStyledItemDelegate):
@@ -58,6 +63,13 @@ class _PlayButtonDelegate(QStyledItemDelegate):
 
     def createEditor(self, parent, option, index):
         return None
+
+    def initStyleOption(self, option, index) -> None:
+        super().initStyleOption(option, index)
+        if index.data(_GROUP_ROLE):
+            # Section rows keep their band on hover: the QSS hover overlay
+            # would only cover the text area and leave the band two-toned.
+            option.state = option.state & ~QStyle.StateFlag.State_MouseOver
 
     def paint(self, painter, option, index) -> None:
         view = self._view
@@ -170,6 +182,67 @@ class MediaList(QTreeWidget):
                     self.addTopLevelItem(self._make_media_item(entry))
         finally:
             self._rebuilding = False
+
+    def drawRow(self, painter, option, index) -> None:
+        """Paint a section row as a light gray band with dark text.
+
+        The band spans the whole row, branch arrow included, so it reads as a
+        header strip. The palette handed to the default painter is switched to
+        dark text for section rows, which keeps the arrow and the bold name
+        readable on the light band in both themes.
+        """
+        if not index.parent().isValid() and index.data(_GROUP_ROLE):
+            background = theme_color("sectionBgColor", _SECTION_BG_DEFAULT)
+            foreground = theme_color("sectionTextColor", _SECTION_TEXT_DEFAULT)
+            row_rect = QRect(
+                0, option.rect.y(), self.viewport().width(), option.rect.height()
+            )
+            painter.fillRect(row_rect, background)
+            option = QStyleOptionViewItem(option)
+            palette = QPalette(option.palette)
+            for role in (
+                QPalette.ColorRole.WindowText,
+                QPalette.ColorRole.Text,
+                QPalette.ColorRole.ButtonText,
+            ):
+                palette.setColor(role, foreground)
+            option.palette = palette
+        super().drawRow(painter, option, index)
+
+    def drawBranches(self, painter, rect, index) -> None:
+        """Draw the section row's expand arrow in dark ink on the band.
+
+        Qt paints the branch indicator with the view palette, which is light
+        in the dark theme and would vanish on the light gray band. A top-level
+        section row has exactly one branch cell: its own arrow.
+        """
+        if index.parent().isValid() or not index.data(_GROUP_ROLE):
+            super().drawBranches(painter, rect, index)
+            return
+        background = theme_color("sectionBgColor", _SECTION_BG_DEFAULT)
+        foreground = theme_color("sectionTextColor", _SECTION_TEXT_DEFAULT)
+        painter.fillRect(rect, background)
+        if not self.model().hasChildren(index):
+            return
+        center = rect.center()
+        if self.isExpanded(index):
+            points = [
+                QPoint(center.x() - 4, center.y() - 2),
+                QPoint(center.x() + 4, center.y() - 2),
+                QPoint(center.x(), center.y() + 3),
+            ]
+        else:
+            points = [
+                QPoint(center.x() - 2, center.y() - 4),
+                QPoint(center.x() + 3, center.y()),
+                QPoint(center.x() - 2, center.y() + 4),
+            ]
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(foreground)
+        painter.drawPolygon(QPolygon(points))
+        painter.restore()
 
     @staticmethod
     def _make_media_item(entry: MediaItem) -> QTreeWidgetItem:
