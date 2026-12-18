@@ -17,6 +17,7 @@ from PySide6.QtGui import QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+import app.ui.main_window as main_window
 from app.storage.repository import MediaRepository
 from app.ui.media_list import _GROUP_ROLE, _PATH_ROLE, MediaList
 
@@ -45,16 +46,21 @@ class MediaListSectionsCase(unittest.TestCase):
         return self.view.topLevelItem(index)
 
     def drop(self, paths: list[Path], pos) -> None:
-        mime = QMimeData()
-        mime.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
-        event = QDropEvent(
-            QPointF(pos),
-            Qt.DropAction.CopyAction,
-            mime,
-            Qt.MouseButton.LeftButton,
-            Qt.KeyboardModifier.NoModifier,
-        )
-        self.view.dropEvent(event)
+        drop_on(self.view, paths, pos)
+
+
+def drop_on(widget, paths: list[Path], pos) -> None:
+    """Send a file-URL drop to ``widget`` the way Explorer would."""
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+    event = QDropEvent(
+        QPointF(pos),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    widget.dropEvent(event)
 
 
 class TestSectionCreation(MediaListSectionsCase):
@@ -111,6 +117,24 @@ class TestSectionCreation(MediaListSectionsCase):
         self.view.setCurrentItem(group)
         self.assertIsNone(self.view.selected_path())
 
+    def test_a_drop_without_a_local_path_reports_it(self):
+        messages: list[str] = []
+        self.view.status_message.connect(messages.append)
+        mime = QMimeData()
+        mime.setUrls([QUrl("https://example.com/a.mp3")])
+        event = QDropEvent(
+            QPointF(10, 10),
+            Qt.DropAction.CopyAction,
+            mime,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+
+        self.view.dropEvent(event)
+
+        self.assertIn("No se pudo leer la ruta", messages[-1])
+        self.assertEqual(self.view.topLevelItemCount(), 0)
+
     def test_selecting_a_child_returns_its_path(self):
         media = self.make_file("a.mp3")
         self.view.add_paths([str(media)])
@@ -135,6 +159,36 @@ class TestDropOnSection(MediaListSectionsCase):
         self.assertEqual(refreshed.childCount(), 2)
         item = self.repo.get(self.repo.index_of(str(second)))
         self.assertEqual(item.group_id, refreshed.data(0, _GROUP_ROLE))
+
+    def test_dropping_onto_a_collapsed_section_expands_it_and_reports(self):
+        first = self.make_file("primero.mp3")
+        second = self.make_file("segundo.wav")
+        self.view.add_paths([str(first)])
+        group = self.group_item()
+        self.view.scrollToItem(group)
+        QApplication.processEvents()
+        group.setExpanded(False)
+        QApplication.processEvents()
+        messages: list[str] = []
+        self.view.status_message.connect(messages.append)
+
+        self.drop([second], self.view.visualItemRect(group).center())
+
+        refreshed = self.group_item()
+        self.assertTrue(refreshed.isExpanded())
+        self.assertEqual(refreshed.childCount(), 2)
+        self.assertEqual(messages[-1], "1 archivo añadido.")
+
+    def test_dropping_a_file_already_present_says_so(self):
+        first = self.make_file("primero.mp3")
+        self.view.add_paths([str(first)])
+        messages: list[str] = []
+        self.view.status_message.connect(messages.append)
+
+        self.drop([first], QPointF(20, self.view.viewport().height() - 2))
+
+        self.assertEqual(messages[-1], "Ya estaban en la lista.")
+        self.assertEqual(self.view.topLevelItemCount(), 1)
 
     def test_dropping_a_folder_onto_a_section_adds_its_media_inside(self):
         first = self.make_file("primero.mp3")
@@ -283,6 +337,74 @@ class TestSectionRenameAndCollapse(MediaListSectionsCase):
         self.assertEqual(self.view.topLevelItemCount(), 0)
         self.assertEqual(self.repo.groups(), [])
         self.assertEqual(self.repo.all(), [])
+
+
+class TestWindowWideDrop(unittest.TestCase):
+    """The real window: drops outside the list, status wiring, add button."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self._saved = main_window.MediaRepository
+        main_window.MediaRepository = lambda *a, **k: MediaRepository(
+            self.tmp / "items.json"
+        )
+        self.addCleanup(self._restore)
+        self.window = main_window.MainWindow()
+        self.window.resize(900, 700)
+        self.window.show()
+        QApplication.processEvents()
+        self.addCleanup(self.window.close)
+
+    def _restore(self) -> None:
+        main_window.MediaRepository = self._saved
+
+    def make_file(self, name: str) -> Path:
+        path = self.tmp / name
+        path.write_bytes(b"media")
+        return path
+
+    def test_a_drop_outside_the_list_still_adds_the_file(self):
+        media = self.make_file("ventana.mp3")
+
+        drop_on(self.window, [media], QPointF(5, 5))
+
+        groups = self.window.repository.groups()
+        self.assertEqual([group.name for group in groups], ["ventana"])
+        self.assertEqual(self.window.media_list.topLevelItemCount(), 1)
+        self.assertEqual(self.window.status_label.text(), "1 archivo añadido.")
+
+    def test_a_list_drop_reports_through_the_window_status_label(self):
+        first = self.make_file("uno.mp3")
+        second = self.make_file("dos.wav")
+        self.window.media_list.add_paths([str(first)])
+        QApplication.processEvents()
+        drop_on(
+            self.window.media_list,
+            [second],
+            QPointF(20, self.window.media_list.viewport().height() - 2),
+        )
+
+        self.assertEqual(self.window.status_label.text(), "1 archivo añadido.")
+        self.assertEqual(self.window.media_list.topLevelItemCount(), 2)
+
+    def test_a_folder_without_media_reports_that_nothing_was_found(self):
+        folder = self.tmp / "Solo notas"
+        folder.mkdir()
+        (folder / "notas.txt").write_text("hola", encoding="utf-8")
+
+        drop_on(self.window, [folder], QPointF(5, 5))
+
+        self.assertEqual(
+            self.window.status_label.text(),
+            "No se encontraron audios o vídeos compatibles.",
+        )
+        self.assertEqual(self.window.repository.groups(), [])
+
+    def test_the_add_button_offers_files_and_folder(self):
+        actions = [action.text() for action in self.window.btn_add.menu().actions()]
+        self.assertEqual(actions, ["Añadir archivos…", "Añadir carpeta…"])
 
 
 if __name__ == "__main__":

@@ -56,13 +56,16 @@ press the button. Validated on Windows with Python 3.14 and NVIDIA CUDA.
 
 ### Add and organize files
 
-Drag and drop supported media into the list. Each dropped file or folder becomes
-a collapsible section: a single file opens its own section named after the file,
-and a folder becomes one section named after the folder with every supported
-media file inside (including nested folders). Drag files or folders onto an
-existing section to add them there instead. Sections are bold, can be collapsed
-and expanded, and double-clicking one (or right-click → `Renombrar sección…`)
-renames it. Removing the last file of a section removes the section as well.
+Drag and drop supported media anywhere on the window. Each dropped file or folder
+becomes a collapsible section: a single file opens its own section named after
+the file, and a folder becomes one section named after the folder with every
+supported media file inside (including nested folders). Drag files or folders
+onto an existing section to add them there instead (the section expands so the
+new files are visible). Every drop is reported in the status line. The
+**＋ Añadir** button in the header offers `Añadir archivos…` and `Añadir carpeta…`
+for when dragging is not handy. Sections are bold, can be collapsed and expanded,
+and double-clicking one (or right-click → `Renombrar sección…`) renames it.
+Removing the last file of a section removes the section as well.
 
 Inside a section, double-click a file name, or use its context menu, to edit the
 alias. The list keeps a single **Archivo** column: the play/pause icon on the

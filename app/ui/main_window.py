@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -20,7 +21,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.config import DIARIZE_SPEAKERS, TRANSLATE_TARGET_LANG, VIDEO_EXTENSIONS
+from app.core.config import (
+    DIARIZE_SPEAKERS,
+    SUPPORTED_EXTENSIONS,
+    TRANSLATE_TARGET_LANG,
+    VIDEO_EXTENSIONS,
+)
 from app.core.models import RunResult, TimedSegment
 from app.services.exporter import (
     export as export_transcript,
@@ -206,6 +212,9 @@ class MainWindow(QMainWindow):
         if app is not None:
             apply_theme(app, self._dark)
 
+        # The whole window is a drop target: a drop outside the list (header,
+        # status area, empty space of the panes' frame) still adds the media.
+        self.setAcceptDrops(True)
         self._build_ui()
         self._connect_signals()
         self.media_list.reload()
@@ -235,6 +244,19 @@ class MainWindow(QMainWindow):
         hint.setObjectName("hintLabel")
         header.addWidget(hint)
         header.addStretch(1)
+        self.btn_add = QPushButton("＋ Añadir")
+        self.btn_add.setObjectName("addButton")
+        self.btn_add.setAccessibleName("Añadir archivos o carpeta")
+        self.btn_add.setToolTip(
+            "Añadir archivos o una carpeta a la lista (también puedes arrastrarlos)"
+        )
+        add_menu = QMenu(self.btn_add)
+        action_add_files = add_menu.addAction("Añadir archivos…")
+        action_add_folder = add_menu.addAction("Añadir carpeta…")
+        action_add_files.triggered.connect(self._add_files_dialog)
+        action_add_folder.triggered.connect(self._add_folder_dialog)
+        self.btn_add.setMenu(add_menu)
+        header.addWidget(self.btn_add)
         self.btn_theme = QPushButton()
         self.btn_theme.setObjectName("themeButton")
         self.btn_theme.setAccessibleName("Alternar tema oscuro/claro")
@@ -504,11 +526,66 @@ class MainWindow(QMainWindow):
         finally:
             self._scroll_sync_guard = False
 
+    # -- adding media ---------------------------------------------------------
+    def _add_files_dialog(self) -> None:
+        patterns = " ".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS))
+        files, _selected_filter = QFileDialog.getOpenFileNames(
+            self,
+            "Añadir archivos",
+            str(Path.home()),
+            f"Audio y vídeo ({patterns});;Todos los archivos (*)",
+        )
+        if files:
+            self.media_list.add_paths(files)
+
+    def _add_folder_dialog(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self, "Añadir carpeta", str(Path.home())
+        )
+        if folder:
+            self.media_list.add_paths([folder])
+
+    # -- window-wide drag & drop ----------------------------------------------
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event) -> None:
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            super().dragMoveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        """Accept a drop anywhere in the window, outside the media list.
+
+        The list keeps its own handler (a drop on a section joins that
+        section); this one only runs for areas that do not take drops.
+        """
+        if not event.mimeData().hasUrls():
+            super().dropEvent(event)
+            return
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.toLocalFile()]
+        try:
+            if paths:
+                self.media_list.add_paths(paths)
+            else:
+                self.status_label.setText(
+                    "No se pudo leer la ruta de lo que arrastraste "
+                    "(¿un acceso directo o un archivo comprimido?)."
+                )
+        except Exception as exc:  # noqa: BLE001 - never lose a drop silently
+            self.status_label.setText(f"No se pudo añadir: {exc}")
+        event.acceptProposedAction()
+
     def _connect_signals(self) -> None:
         self.media_list.items_changed.connect(self._refresh_buttons)
         self.media_list.itemSelectionChanged.connect(self._refresh_buttons)
         self.media_list.itemSelectionChanged.connect(self._on_selection_changed)
         self.media_list.play_requested.connect(self._toggle_play)
+        self.media_list.status_message.connect(self.status_label.setText)
         self.player.mediaStatusChanged.connect(self._on_media_status)
         self.player.durationChanged.connect(self._on_duration_changed)
         self.player.positionChanged.connect(self._on_position_changed)

@@ -107,6 +107,7 @@ class MediaList(QTreeWidget):
     items_changed = Signal()
     alias_changed = Signal(int, str)
     play_requested = Signal(str)
+    status_message = Signal(str)
 
     def __init__(self, repository: MediaRepository, parent=None):
         super().__init__(parent)
@@ -229,7 +230,14 @@ class MediaList(QTreeWidget):
         section named after it with every supported media file inside
         (recursively). When ``group_id`` is given (a drop onto an existing
         section) the new media joins that section instead.
+
+        A drop always leaves a visible trace: a section that receives files is
+        expanded, and a drop of files that were already present reveals their
+        existing section instead of silently doing nothing.
         """
+        added: list[str] = []
+        duplicates: list[str] = []
+        saw_media = False
         changed = False
         for raw in paths:
             path = Path(raw)
@@ -237,8 +245,17 @@ class MediaList(QTreeWidget):
                 files = self._media_files(path)
                 if not files:
                     continue
+                saw_media = True
                 if group_id and self.repository.group(group_id) is not None:
-                    if self.repository.add_many(files, group_id):
+                    existing = [
+                        file
+                        for file in files
+                        if self.repository.index_of(str(file)) is not None
+                    ]
+                    duplicates.extend(str(file) for file in existing)
+                    new_items = self.repository.add_many(files, group_id)
+                    if new_items:
+                        added.extend(item.path for item in new_items)
                         changed = True
                 else:
                     new_files = [
@@ -246,31 +263,72 @@ class MediaList(QTreeWidget):
                         for file in files
                         if self.repository.index_of(str(file)) is None
                     ]
-                    if not new_files:
-                        continue
-                    section = self.repository.add_group(path.name or str(path))
-                    if self.repository.add_many(new_files, section.id):
-                        changed = True
+                    duplicates.extend(
+                        str(file) for file in files if file not in new_files
+                    )
+                    if new_files:
+                        section = self.repository.add_group(path.name or str(path))
+                        new_items = self.repository.add_many(new_files, section.id)
+                        if new_items:
+                            added.extend(item.path for item in new_items)
+                            changed = True
             elif path.suffix.lower() in SUPPORTED_EXTENSIONS:
+                saw_media = True
                 if self.repository.index_of(str(path)) is not None:
+                    duplicates.append(str(path))
                     continue
-                self.repository.add(str(path), group_id)
+                item = self.repository.add(str(path), group_id)
+                added.append(item.path)
                 changed = True
         if changed:
             self.reload()
             self.items_changed.emit()
+        if added:
+            self._reveal_path(added[0])
+            self.status_message.emit(
+                f"{len(added)} archivo{'s' if len(added) != 1 else ''} añadido"
+                f"{'s' if len(added) != 1 else ''}."
+            )
+        elif duplicates:
+            self._reveal_path(duplicates[0])
+            self.status_message.emit("Ya estaban en la lista.")
+        elif not saw_media:
+            self.status_message.emit(
+                "No se encontraron audios o vídeos compatibles."
+            )
 
     @staticmethod
     def _media_files(folder: Path) -> list[Path]:
-        return sorted(
-            (
-                candidate
-                for candidate in folder.rglob("*")
-                if candidate.is_file()
-                and candidate.suffix.lower() in SUPPORTED_EXTENSIONS
-            ),
-            key=lambda candidate: str(candidate).lower(),
-        )
+        found: list[Path] = []
+        try:
+            for candidate in folder.rglob("*"):
+                try:
+                    if (
+                        candidate.is_file()
+                        and candidate.suffix.lower() in SUPPORTED_EXTENSIONS
+                    ):
+                        found.append(candidate)
+                except OSError:
+                    # One unreadable entry must not lose the rest of the folder.
+                    continue
+        except OSError:
+            return []
+        return sorted(found, key=lambda candidate: str(candidate).lower())
+
+    def _reveal_path(self, path: str) -> bool:
+        """Expand and scroll to ``path``; used after a drop so it is visible."""
+        for row in range(self.topLevelItemCount()):
+            top = self.topLevelItem(row)
+            if top.data(0, _PATH_ROLE) == path:
+                self.scrollToItem(top)
+                return True
+            for index in range(top.childCount()):
+                child = top.child(index)
+                if child.data(0, _PATH_ROLE) == path:
+                    top.setExpanded(True)
+                    self.scrollToItem(child)
+                    return True
+        return False
 
     # -- sections -------------------------------------------------------------
     def rename_group(self, group_id: str, name: str) -> None:
@@ -322,7 +380,19 @@ class MediaList(QTreeWidget):
     def dropEvent(self, event) -> None:
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.toLocalFile()]
         target = self._group_id_at(event.position().toPoint())
-        self.add_paths(paths, group_id=target)
+        # A drop must never fail silently: the window runs without a console, so
+        # an escaping exception would look exactly like "drag & drop does not
+        # work". Everything unexpected lands in the status line instead.
+        try:
+            if paths:
+                self.add_paths(paths, group_id=target)
+            else:
+                self.status_message.emit(
+                    "No se pudo leer la ruta de lo que arrastraste "
+                    "(¿un acceso directo o un archivo comprimido?)."
+                )
+        except Exception as exc:  # noqa: BLE001 - report, never vanish
+            self.status_message.emit(f"No se pudo añadir: {exc}")
         event.acceptProposedAction()
 
     def _group_id_at(self, pos) -> str | None:
