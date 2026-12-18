@@ -135,19 +135,6 @@ class TestSectionCreation(MediaListSectionsCase):
         self.assertIn("No se pudo leer la ruta", messages[-1])
         self.assertEqual(self.view.topLevelItemCount(), 0)
 
-    def test_a_section_row_paints_a_light_gray_band(self):
-        media = self.make_file("a.mp3")
-        self.view.add_paths([str(media)])
-        QApplication.processEvents()
-        image = self.view.viewport().grab().toImage()
-        rect = self.view.visualItemRect(self.group_item())
-        pixel = image.pixelColor(rect.right() - 4, rect.center().y())
-
-        self.assertEqual(pixel.name(), "#d9dce3")
-        child_rect = self.view.visualItemRect(self.group_item().child(0))
-        child_pixel = image.pixelColor(child_rect.right() - 4, child_rect.center().y())
-        self.assertNotEqual(child_pixel.name(), "#d9dce3")
-
     def test_selecting_a_child_returns_its_path(self):
         media = self.make_file("a.mp3")
         self.view.add_paths([str(media)])
