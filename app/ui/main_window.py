@@ -266,19 +266,29 @@ class MainWindow(QMainWindow):
         self._update_theme_button()
 
         # List + notes side by side: the notes pane is the standing home of the
-        # per-file annotation, and the list row is its selector. A splitter lets
-        # the user give the list (or the notes) more room without resizing the
-        # transcription/translation panes below.
+        # per-file annotation, and the list row is its selector. A horizontal
+        # splitter lets the user give the list (or the notes) more room.
         self.media_list = MediaList(self.repository)
         pane_notes = self._make_notes_pane()
-        list_notes = QSplitter(Qt.Orientation.Horizontal)
-        list_notes.setChildrenCollapsible(False)
-        list_notes.addWidget(self.media_list)
-        list_notes.addWidget(pane_notes)
-        list_notes.setSizes([280, 340])
-        list_notes.setStretchFactor(0, 3)
-        list_notes.setStretchFactor(1, 3)
-        layout.addWidget(list_notes, stretch=3)
+        self.list_notes_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.list_notes_splitter.setObjectName("listNotesSplitter")
+        self.list_notes_splitter.setChildrenCollapsible(False)
+        self.list_notes_splitter.addWidget(self.media_list)
+        self.list_notes_splitter.addWidget(pane_notes)
+        self.list_notes_splitter.setSizes([280, 340])
+        self.list_notes_splitter.setStretchFactor(0, 3)
+        self.list_notes_splitter.setStretchFactor(1, 3)
+
+        # Upper workspace: the resizable list/notes splitter plus the fixed
+        # playback bar, run buttons, progress and status line. It is the top
+        # child of the vertical splitter, so the user can also trade height
+        # between this block and the transcript/translation panes below.
+        upper = QWidget()
+        upper.setObjectName("upperWorkspace")
+        upper_layout = QVBoxLayout(upper)
+        upper_layout.setContentsMargins(0, 0, 0, 0)
+        upper_layout.setSpacing(10)
+        upper_layout.addWidget(self.list_notes_splitter, stretch=1)
 
         # Playback bar: seek slider + elapsed/total time (hidden until a
         # source is loaded; durationChanged shows it). The slice is drawn by the
@@ -303,7 +313,7 @@ class MainWindow(QMainWindow):
         self.btn_loop.setEnabled(False)
         bar_layout.addWidget(self.btn_loop)
         bar_layout.addWidget(self.time_label)
-        layout.addWidget(self.playback_bar)
+        upper_layout.addWidget(self.playback_bar)
         self.playback_bar.setVisible(False)
 
         buttons = QHBoxLayout()
@@ -336,15 +346,15 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.btn_translate)
         buttons.addWidget(self.btn_save)
         buttons.addWidget(self.btn_save_edited)
-        layout.addLayout(buttons)
+        upper_layout.addLayout(buttons)
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
-        layout.addWidget(self.progress)
+        upper_layout.addWidget(self.progress)
 
         self.status_label = QLabel("Listo.")
-        layout.addWidget(self.status_label)
+        upper_layout.addWidget(self.status_label)
 
         # Two side-by-side panes: transcription (original) | translation.
         pane_transcript, self.pane_transcript = self._make_pane(
@@ -356,11 +366,27 @@ class MainWindow(QMainWindow):
             "La traducción aparecerá aquí. Transcribir llena solo la izquierda; "
             "Traducir llena ambas.",
         )
-        panes = QHBoxLayout()
-        panes.setSpacing(8)
-        panes.addWidget(pane_transcript, stretch=1)
-        panes.addWidget(pane_translation, stretch=1)
-        layout.addLayout(panes, stretch=4)
+        # Two side-by-side panes: transcription (original) | translation. Their
+        # own horizontal splitter scales them independently of the list/notes.
+        self.panes_splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.panes_splitter.setObjectName("panesSplitter")
+        self.panes_splitter.setChildrenCollapsible(False)
+        self.panes_splitter.addWidget(pane_transcript)
+        self.panes_splitter.addWidget(pane_translation)
+        self.panes_splitter.setStretchFactor(0, 1)
+        self.panes_splitter.setStretchFactor(1, 1)
+
+        # Vertical splitter: upper workspace (list + notes + controls) over
+        # the transcription/translation panes.
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.main_splitter.setObjectName("mainSplitter")
+        self.main_splitter.setChildrenCollapsible(False)
+        self.main_splitter.addWidget(upper)
+        self.main_splitter.addWidget(self.panes_splitter)
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 4)
+        self.main_splitter.setSizes([340, 420])
+        layout.addWidget(self.main_splitter, stretch=1)
 
         self.setCentralWidget(central)
 

@@ -73,6 +73,11 @@ left, the alias next to it, and the per-file note lives in the **Notas** panel t
 the right of the list. Right-click a file for `Cambiar alias…`, `Copiar ruta`,
 and `Eliminar de la lista`.
 
+Every pane in the workspace can be resized by dragging the dividers: list vs.
+notes, transcription vs. translation, and the vertical divider that trades
+height between the upper block (list, notes and run controls) and the text
+panes below. No pane can be collapsed to zero.
+
 ### Take notes and let the AI annotate
 
 Select a row and the file's note appears in the **Notas** panel, right of the
