@@ -228,8 +228,8 @@ class MainWindow(QMainWindow):
         if logo is not None:
             header.addWidget(logo)
         hint = QLabel(
-            "Arrastra vídeos o audios aquí · doble clic en el nombre: alias · "
-            "edita las notas a la derecha y los paneles libremente · "
+            "Arrastra vídeos, audios o carpetas aquí · doble clic en el nombre: "
+            "alias · doble clic en una sección: renombrar · "
             "botón derecho: menú"
         )
         hint.setObjectName("hintLabel")

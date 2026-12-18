@@ -1,0 +1,289 @@
+"""MediaList sections: creation from files/folders, rename, collapse, removal."""
+
+from __future__ import annotations
+
+import os
+
+# Before any PySide6 import: the QPA plugin is chosen when QtGui loads.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+from PySide6.QtGui import QDropEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from app.storage.repository import MediaRepository
+from app.ui.media_list import _GROUP_ROLE, _PATH_ROLE, MediaList
+
+_APP = QApplication.instance() or QApplication([])
+
+
+class MediaListSectionsCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.repo = MediaRepository(self.tmp / "items.json")
+        self.view = MediaList(self.repo)
+        self.view.resize(320, 400)
+        self.view.show()
+        QApplication.processEvents()
+        self.addCleanup(self.view.close)
+
+    def make_file(self, relative: str) -> Path:
+        path = self.tmp / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"media")
+        return path
+
+    def group_item(self, index: int = 0):
+        return self.view.topLevelItem(index)
+
+    def drop(self, paths: list[Path], pos) -> None:
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path)) for path in paths])
+        event = QDropEvent(
+            QPointF(pos),
+            Qt.DropAction.CopyAction,
+            mime,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        self.view.dropEvent(event)
+
+
+class TestSectionCreation(MediaListSectionsCase):
+    def test_a_single_file_creates_a_section_with_it_as_child(self):
+        media = self.make_file("entrevista.mp3")
+        self.view.add_paths([str(media)])
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        group = self.group_item()
+        self.assertEqual(group.text(0), "entrevista")
+        self.assertTrue(group.data(0, _GROUP_ROLE))
+        self.assertEqual(group.childCount(), 1)
+        child = group.child(0)
+        self.assertEqual(child.text(0), "entrevista")
+        self.assertEqual(child.data(0, _PATH_ROLE), str(media))
+
+    def test_a_folder_creates_one_section_named_after_it_with_media_inside(self):
+        folder = self.tmp / "Clase 1"
+        self.make_file("Clase 1/a.mp3")
+        self.make_file("Clase 1/sub/b.wav")
+        self.make_file("Clase 1/notas.txt")
+        self.view.add_paths([str(folder)])
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        group = self.group_item()
+        self.assertEqual(group.text(0), "Clase 1")
+        self.assertEqual(group.childCount(), 2)
+        names = {group.child(i).text(0) for i in range(group.childCount())}
+        self.assertEqual(names, {"a", "b"})
+
+    def test_a_folder_without_supported_media_creates_nothing(self):
+        folder = self.tmp / "Vacia"
+        folder.mkdir()
+        (folder / "notas.txt").write_text("hola", encoding="utf-8")
+        self.view.add_paths([str(folder)])
+
+        self.assertEqual(self.view.topLevelItemCount(), 0)
+        self.assertEqual(self.repo.groups(), [])
+
+    def test_dropping_the_same_file_twice_creates_no_second_section(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        self.view.add_paths([str(media)])
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        self.assertEqual(self.group_item().childCount(), 1)
+
+    def test_a_section_row_is_not_selectable_and_has_no_play_button(self):
+        self.make_file("a.mp3")
+        self.view.add_paths([str(self.tmp / "a.mp3")])
+
+        group = self.group_item()
+        self.assertFalse(group.flags() & Qt.ItemFlag.ItemIsSelectable)
+        self.view.setCurrentItem(group)
+        self.assertIsNone(self.view.selected_path())
+
+    def test_selecting_a_child_returns_its_path(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        child = self.group_item().child(0)
+        self.view.setCurrentItem(child)
+        self.assertEqual(self.view.selected_path(), str(media))
+
+
+class TestDropOnSection(MediaListSectionsCase):
+    def test_dropping_a_file_onto_a_section_adds_it_inside(self):
+        first = self.make_file("primero.mp3")
+        second = self.make_file("segundo.wav")
+        self.view.add_paths([str(first)])
+        group = self.group_item()
+        self.view.scrollToItem(group)
+        QApplication.processEvents()
+
+        self.drop([second], self.view.visualItemRect(group).center())
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        refreshed = self.group_item()
+        self.assertEqual(refreshed.childCount(), 2)
+        item = self.repo.get(self.repo.index_of(str(second)))
+        self.assertEqual(item.group_id, refreshed.data(0, _GROUP_ROLE))
+
+    def test_dropping_a_folder_onto_a_section_adds_its_media_inside(self):
+        first = self.make_file("primero.mp3")
+        self.view.add_paths([str(first)])
+        folder = self.tmp / "Extra"
+        self.make_file("Extra/uno.mp3")
+        self.make_file("Extra/dos.wav")
+        group = self.group_item()
+        self.view.scrollToItem(group)
+        QApplication.processEvents()
+
+        self.drop([folder], self.view.visualItemRect(group).center())
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        self.assertEqual(self.group_item().childCount(), 3)
+
+    def test_dropping_onto_a_child_targets_its_section(self):
+        first = self.make_file("primero.mp3")
+        second = self.make_file("segundo.wav")
+        self.view.add_paths([str(first)])
+        child = self.group_item().child(0)
+        self.view.scrollToItem(child)
+        QApplication.processEvents()
+
+        self.drop([second], self.view.visualItemRect(child).center())
+
+        self.assertEqual(self.view.topLevelItemCount(), 1)
+        self.assertEqual(self.group_item().childCount(), 2)
+
+    def test_dropping_on_empty_space_creates_a_new_section(self):
+        first = self.make_file("primero.mp3")
+        second = self.make_file("segundo.wav")
+        self.view.add_paths([str(first)])
+        QApplication.processEvents()
+
+        self.drop([second], QPointF(5, 390))
+
+        self.assertEqual(self.view.topLevelItemCount(), 2)
+
+
+class TestSectionRenameAndCollapse(MediaListSectionsCase):
+    def test_renaming_a_section_updates_view_and_persists(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        group = self.group_item()
+        group_id = group.data(0, _GROUP_ROLE)
+
+        self.view.rename_group(group_id, "Nueva sección")
+
+        self.assertEqual(group.text(0), "Nueva sección")
+        self.assertEqual(self.repo.group(group_id).name, "Nueva sección")
+        self.view.reload()
+        self.assertEqual(self.group_item().text(0), "Nueva sección")
+
+    def test_renaming_to_blank_keeps_the_previous_name(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        group = self.group_item()
+        group_id = group.data(0, _GROUP_ROLE)
+
+        self.view.rename_group(group_id, "   ")
+
+        self.assertEqual(group.text(0), "a")
+        self.assertEqual(self.repo.group(group_id).name, "a")
+
+    def test_collapsing_a_section_persists_across_reload(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        group = self.group_item()
+        group_id = group.data(0, _GROUP_ROLE)
+        self.assertTrue(group.isExpanded())
+
+        group.setExpanded(False)
+        QApplication.processEvents()
+
+        self.assertTrue(self.repo.group(group_id).collapsed)
+        self.view.reload()
+        self.assertFalse(self.group_item().isExpanded())
+
+    def test_expanding_a_collapsed_section_persists(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        group = self.group_item()
+        group_id = group.data(0, _GROUP_ROLE)
+        group.setExpanded(False)
+        QApplication.processEvents()
+
+        self.group_item().setExpanded(True)
+        QApplication.processEvents()
+
+        self.assertFalse(self.repo.group(group_id).collapsed)
+
+    def test_double_clicking_a_section_requests_rename(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        group = self.group_item()
+        requested: list = []
+        self.view._edit_group = requested.append
+        QApplication.processEvents()
+
+        QTest.mouseDClick(
+            self.view.viewport(),
+            Qt.MouseButton.LeftButton,
+            pos=self.view.visualItemRect(group).center(),
+        )
+
+        self.assertEqual([item.text(0) for item in requested], ["a"])
+
+    def test_double_clicking_a_child_requests_alias_edit(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+        child = self.group_item().child(0)
+        requested: list = []
+        self.view._edit_alias = requested.append
+        QApplication.processEvents()
+        pos = self.view.visualItemRect(child).center()
+        # A real double click is two clicks in a row; the first click sets the
+        # pressed index that the item view needs before it emits the signal.
+        QTest.mouseClick(self.view.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+        QTest.mouseDClick(self.view.viewport(), Qt.MouseButton.LeftButton, pos=pos)
+
+        self.assertEqual([item.text(0) for item in requested], ["a"])
+
+    def test_editing_a_child_alias_updates_that_item_not_the_last_one(self):
+        first = self.make_file("a.mp3")
+        second = self.make_file("b.wav")
+        self.view.add_paths([str(first)])
+        self.view.add_paths([str(second)])
+        child = self.group_item(0).child(0)
+
+        with patch(
+            "app.ui.media_list.QInputDialog.getText", return_value=("Renombrado", True)
+        ):
+            self.view._edit_alias(child)
+
+        self.assertEqual(child.text(0), "Renombrado")
+        self.assertEqual(self.repo.get(0).alias, "Renombrado")
+        self.assertEqual(self.repo.get(1).alias, "b")
+
+    def test_removing_the_last_child_removes_the_section(self):
+        media = self.make_file("a.mp3")
+        self.view.add_paths([str(media)])
+
+        self.view.remove_path(str(media))
+
+        self.assertEqual(self.view.topLevelItemCount(), 0)
+        self.assertEqual(self.repo.groups(), [])
+        self.assertEqual(self.repo.all(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

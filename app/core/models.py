@@ -59,6 +59,15 @@ def normalize_slice(raw) -> list[float] | None:
 
 
 @dataclass
+class MediaGroup:
+    """A collapsible, renameable section of the media list."""
+
+    id: str
+    name: str
+    collapsed: bool = False
+
+
+@dataclass
 class MediaItem:
     """A media file registered in the working list.
 
@@ -73,6 +82,7 @@ class MediaItem:
     added_at: str  # ISO-8601 timestamp captured when the entry was added
 
     annotation: str = ""  # user note per file; old entries default to ""
+    group_id: str = ""  # section id; empty only on legacy files before migration
 
     transcript_text: str | None = None
     transcript_lang: str | None = None

@@ -56,11 +56,19 @@ press the button. Validated on Windows with Python 3.14 and NVIDIA CUDA.
 
 ### Add and organize files
 
-Drag and drop supported media into the list. Double-click a file name, or use
-the context menu, to edit its alias. The list keeps a single **Archivo**
-column: the play/pause icon on the left, the alias next to it, and the per-file
-note lives in the **Notas** panel to the right of the list. Right-click a file
-for `Cambiar alias…`, `Copiar ruta`, and `Eliminar de la lista`.
+Drag and drop supported media into the list. Each dropped file or folder becomes
+a collapsible section: a single file opens its own section named after the file,
+and a folder becomes one section named after the folder with every supported
+media file inside (including nested folders). Drag files or folders onto an
+existing section to add them there instead. Sections are bold, can be collapsed
+and expanded, and double-clicking one (or right-click → `Renombrar sección…`)
+renames it. Removing the last file of a section removes the section as well.
+
+Inside a section, double-click a file name, or use its context menu, to edit the
+alias. The list keeps a single **Archivo** column: the play/pause icon on the
+left, the alias next to it, and the per-file note lives in the **Notas** panel to
+the right of the list. Right-click a file for `Cambiar alias…`, `Copiar ruta`,
+and `Eliminar de la lista`.
 
 ### Take notes and let the AI annotate
 
@@ -146,7 +154,10 @@ the separate export for the original timestamped base output.
 
 For each file, `data/items.json` stores its alias, annotation, original and
 translated text, language metadata, timestamped segments with start/end times,
-text, and optional speaker labels. It also stores optional edited transcript
+text, and optional speaker labels. Sections live in `data/media_groups.json`
+(name and collapsed state), while each item points at its section by id; legacy
+`items.json` files without sections migrate automatically, giving each existing
+entry its own one-file section. It also stores optional edited transcript
 and translation documents separately: a missing field means no edit, while an
 empty string records a deliberate clear. Selecting a file restores the edited
 panes when present, otherwise the original text. **Guardar TXT + SRT…** writes

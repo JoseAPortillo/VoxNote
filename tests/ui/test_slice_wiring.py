@@ -260,11 +260,13 @@ class MainWindowSliceWiring(unittest.TestCase):
         way ``QTreeWidget`` does it, and ``selected_path`` is then asked to agree.
         """
         view = self.window.media_list
-        for row in range(view.topLevelItemCount()):
-            item = view.topLevelItem(row)
+        stack = [view.topLevelItem(row) for row in range(view.topLevelItemCount())]
+        while stack:
+            item = stack.pop()
             if item.data(0, Qt.UserRole) == path:
                 view.setCurrentItem(item)
                 break
+            stack.extend(item.child(i) for i in range(item.childCount()))
         self.assertEqual(view.selected_path(), path, "the row did not become current")
 
     # -- the divergence, through the window --------------------------------
